@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Expense tracker</title>
+<style>
+:root{color-scheme:light;--bg:#eef3f1;--card:#fff;--ink:#14302b;--mute:#55706a;--line:#cbdad5;--accent:#0b6b58;--on:#fff}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0f1d1a;--card:#172925;--ink:#e3f0ec;--mute:#99b3ac;--line:#2c453f;--accent:#5fd1b2;--on:#08251e}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:34rem;margin:auto;padding:1rem}
+h1{font-size:1rem;margin:0;color:var(--mute)}
+h2{font-size:1.1rem;margin:1.75rem 0 .5rem}
+#total{font-size:clamp(2.5rem,12vw,3.75rem);font-weight:800;letter-spacing:-.03em;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+input,select,button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:.6rem;min-width:0}
+button{cursor:pointer}
+button.main{background:var(--accent);color:var(--on);border-color:var(--accent);font-weight:700}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+form{display:grid;grid-template-columns:1fr 1fr;gap:.75rem;margin-top:1rem}
+label{display:grid;font-size:.85rem;color:var(--mute);min-width:0}
+.wide{grid-column:1/-1}
+ul{list-style:none;margin:0;padding:0}
+li{display:flex;flex-wrap:wrap;gap:.25rem .75rem;align-items:center;padding:.65rem 0;border-bottom:1px solid var(--line)}
+li span:first-child{flex:1;min-width:9rem;overflow-wrap:anywhere}
+li small{display:block;color:var(--mute)}
+li b{font-variant-numeric:tabular-nums}
+li button{padding:.25rem .6rem;font-size:.85rem}
+progress{width:100%;height:.5rem;accent-color:var(--accent)}
+.row{display:flex;flex-wrap:wrap;gap:.5rem;margin:1rem 0}
+p{color:var(--mute)}
+[hidden]{display:none}
+</style>
+</head>
+<body>
+<main>
+<h1>Spent in <span id="label"></span></h1>
+<div id="total"></div>
+<label>Month <input type="month" id="month"></label>
+
+<form id="form">
+<label>Amount (₱) <input id="amount" type="number" step="0.01" min="0.01" inputmode="decimal" required></label>
+<label>Category <select id="category" required></select></label>
+<label class="wide">Date <input id="date" type="date" required></label>
+<label class="wide">Note (optional) <input id="note" maxlength="100"></label>
+<button class="main wide" id="save">Add expense</button>
+<button type="button" class="wide" id="cancel" hidden>Cancel editing</button>
+</form>
+<p id="status" role="status"></p>
+
+<h2>By category</h2>
+<ul id="cats"></ul>
+<h2>Your categories</h2>
+<form id="catform"><input class="wide" id="newcat" maxlength="30" placeholder="New category name" aria-label="New category name" required><button class="wide">Add category</button></form>
+<ul id="manage"></ul>
+
+<h2>Expenses</h2>
+<ul id="list"></ul>
+
+<h2>Backup</h2>
+<div class="row">
+<button id="export">Export backup</button>
+<label>Import backup <input type="file" id="import" accept=".json"></label>
+</div>
+</main>
+<script>
+const KEY='expenses-v1', $=id=>document.getElementById(id);
+const money=n=>new Intl.NumberFormat('en-PH',{style:'currency',currency:'PHP'}).format(n);
+const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*60000).toISOString().slice(0,10)};
+const valid=e=>e&&typeof e.id==='string'&&Number.isFinite(e.amount)&&e.amount>0&&/^\d{4}-\d{2}-\d{2}$/.test(e.date)&&typeof e.category==='string'&&typeof e.note==='string';
+let items=[], editing=null, locked=false;
+let cats=['Food','Transport','Bills','Shopping','Health','Other'];
+const goodCats=c=>Array.isArray(c)&&c.length&&c.every(x=>typeof x==='string'&&x);
+try{
+  const c=JSON.parse(localStorage.getItem('expense-cats'));
+  if(goodCats(c)) cats=c;
+}catch{}
+try{
+  const saved=JSON.parse(localStorage.getItem(KEY)||'[]');
+  if(!Array.isArray(saved)||!saved.every(valid)) throw 0;
+  items=saved;
+}catch{
+  locked=true;
+  $('status').textContent='Your saved data couldn’t be read, so changes won’t be saved. This protects what’s already stored.';
+}
+function store(msg){
+  if(locked) return;
+  try{localStorage.setItem(KEY,JSON.stringify(items));$('status').textContent=msg}
+  catch{$('status').textContent='Couldn’t save on this device. Export a backup before closing.'}
+}
+function el(tag,text){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n}
+function saveCats(){
+  if(locked) return;
+  try{localStorage.setItem('expense-cats',JSON.stringify(cats))}catch{$('status').textContent='Couldn’t save your categories.'}
+}
+function fill(pick){
+  const keep=pick||$('category').value;
+  const all=keep&&!cats.includes(keep)&&editing?cats.concat(keep):cats;
+  $('category').replaceChildren(...all.map(c=>el('option',c)));
+  if(all.includes(keep)) $('category').value=keep;
+}
+function manage(){
+  $('manage').replaceChildren(...cats.map((c,i)=>{
+    const li=el('li'), ren=el('button','Rename'), del=el('button','Remove');
+    ren.onclick=()=>{
+      const box=el('input'), ok=el('button','Save');
+      box.value=c; box.maxLength=30; box.setAttribute('aria-label','Category name');
+      ok.onclick=()=>{
+        const n=box.value.trim();
+        if(!n||(n!==c&&cats.includes(n))){$('status').textContent='Enter a name you aren’t already using.';return}
+        cats[i]=n; items.forEach(e=>{if(e.category===c)e.category=n});
+        const picked=$('category').value;
+        saveCats(); store('Category renamed.'); fill(picked===c?n:picked); manage(); render();
+      };
+      li.replaceChildren(box,ok); box.focus();
+    };
+    del.onclick=()=>{
+      if(cats.length===1){$('status').textContent='Keep at least one category.';return}
+      cats.splice(i,1); saveCats(); fill(); manage();
+      $('status').textContent='Category removed. Past expenses keep their label.';
+    };
+    li.append(el('span',c),ren,del);
+    return li;
+  }));
+}
+function render(){
+  const m=$('month').value;
+  const shown=items.filter(e=>e.date.startsWith(m)).sort((a,b)=>b.date.localeCompare(a.date)||Number(b.id.split('-')[0])-Number(a.id.split('-')[0]));
+  const total=shown.reduce((s,e)=>s+e.amount,0);
+  $('total').textContent=money(total);
+  $('label').textContent=new Date(m+'-01T00:00').toLocaleDateString('en-PH',{month:'long',year:'numeric'});
+  const sums={};
+  shown.forEach(e=>sums[e.category]=(sums[e.category]||0)+e.amount);
+  $('cats').replaceChildren(...Object.entries(sums).sort((a,b)=>b[1]-a[1]).map(([c,v])=>{
+    const li=el('li'), bar=el('progress');
+    bar.max=total; bar.value=v;
+    li.append(el('span',c),el('b',money(v)),bar);
+    return li;
+  }));
+  $('list').replaceChildren(...shown.map(e=>{
+    const li=el('li'), info=el('span',e.note||e.category), ed=el('button','Edit'), del=el('button','Delete');
+    info.append(el('small',e.category+', '+e.date+(e.time?', added '+e.time:'')));
+    ed.onclick=()=>{
+      editing=e.id;
+      fill(e.category);
+      for(const f of ['amount','category','date','note']) $(f).value=e[f];
+      $('save').textContent='Save changes'; $('cancel').hidden=false;
+      $('form').scrollIntoView(); $('amount').focus();
+    };
+    del.onclick=()=>{
+      if(del.textContent==='Delete'){del.textContent='Tap again to delete';return}
+      items=items.filter(x=>x.id!==e.id);
+      if(editing===e.id) reset();
+      store('Expense deleted.'); render();
+    };
+    li.append(info,el('b',money(e.amount)),ed,del);
+    return li;
+  }));
+  if(!shown.length) $('list').append(el('li','No expenses this month. Add one above.'));
+}
+function reset(){
+  editing=null; $('form').reset(); fill(cats[0]); $('date').value=today();
+  $('save').textContent='Add expense'; $('cancel').hidden=true;
+}
+$('form').onsubmit=ev=>{
+  ev.preventDefault();
+  const e={id:editing||Date.now()+'-'+Math.random().toString(36).slice(2),amount:Number($('amount').value),category:$('category').value,date:$('date').value,note:$('note').value.trim(),time:editing?(items.find(x=>x.id===editing)||{}).time:new Date().toLocaleTimeString('en-PH',{hour:'numeric',minute:'2-digit'})};
+  if(!valid(e)) return;
+  items=items.filter(x=>x.id!==e.id).concat(e);
+  $('month').value=e.date.slice(0,7);
+  store(editing?'Changes saved.':'Expense added.'); reset(); render();
+};
+$('cancel').onclick=reset;
+$('month').onchange=()=>{if(!$('month').value)$('month').value=today().slice(0,7);render()};
+$('export').onclick=()=>{
+  const a=el('a');
+  a.href=URL.createObjectURL(new Blob([JSON.stringify({items,cats},null,2)],{type:'application/json'}));
+  a.download='expenses-backup-'+today()+'.json';
+  a.click();
+};
+$('import').onchange=async ev=>{
+  const file=ev.target.files[0];
+  if(!file) return;
+  try{
+    const raw=JSON.parse(await file.text()), data=Array.isArray(raw)?raw:raw.items;
+    if(!Array.isArray(data)||!data.every(valid)) throw 0;
+    const map=new Map(items.concat(data).map(e=>[e.id,e]));
+    items=[...map.values()];
+    cats=[...new Set(cats.concat(goodCats(raw.cats)?raw.cats:[]))];
+    saveCats(); store('Backup imported.'); fill(); manage(); render();
+  }catch{$('status').textContent='That file isn’t a valid backup. Choose a file made with Export backup.'}
+  ev.target.value='';
+};
+$('month').value=today().slice(0,7);
+$('catform').onsubmit=ev=>{
+  ev.preventDefault();
+  const n=$('newcat').value.trim();
+  if(!n||cats.includes(n)){$('status').textContent='Enter a new category name.';return}
+  cats.push(n); saveCats(); fill(n); manage(); $('catform').reset();
+  $('status').textContent='Category added.';
+};
+reset(); manage(); render();
+if('serviceWorker' in navigator && location.protocol==='https:') navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script>
+</body>
+</html>
