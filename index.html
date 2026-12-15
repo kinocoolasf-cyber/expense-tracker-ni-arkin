@@ -54,11 +54,6 @@ p{color:var(--mute)}
 <form id="catform"><input class="wide" id="newcat" maxlength="30" placeholder="New category name" aria-label="New category name" required><button class="wide">Add category</button></form>
 <ul id="manage"></ul>
 
-<h2>Money ideas</h2>
-<label>Monthly budget in ₱ (optional) <input id="budget" type="number" min="0" step="0.01" inputmode="decimal"></label>
-<div class="row"><button id="ideas" class="main">Give me ideas</button></div>
-<ul id="tips"></ul>
-
 <h2>Expenses</h2>
 <ul id="list"></ul>
 
@@ -79,7 +74,6 @@ const goodCats=c=>Array.isArray(c)&&c.length&&c.every(x=>typeof x==='string'&&x)
 try{
   const c=JSON.parse(localStorage.getItem('expense-cats'));
   if(goodCats(c)) cats=c;
-  $('budget').value=localStorage.getItem('expense-budget')||'';
 }catch{}
 try{
   const saved=JSON.parse(localStorage.getItem(KEY)||'[]');
@@ -128,29 +122,6 @@ function manage(){
     li.append(el('span',c),ren,del);
     return li;
   }));
-}
-function ideas(){
-  const m=$('month').value, now=today(), cur=m===now.slice(0,7);
-  const shown=items.filter(e=>e.date.startsWith(m));
-  const total=shown.reduce((s,e)=>s+e.amount,0), budget=Number($('budget').value);
-  const out=[];
-  if(!shown.length) out.push('Log a few expenses first so the ideas can match your spending.');
-  else{
-    const sums={}; shown.forEach(e=>sums[e.category]=(sums[e.category]||0)+e.amount);
-    const [top,v]=Object.entries(sums).sort((a,b)=>b[1]-a[1])[0];
-    out.push(`${top} is your biggest cost at ${Math.round(v/total*100)}%. Cutting it by 10% would save ${money(v*.1)}.`);
-    const [y,mo]=m.split('-').map(Number), days=new Date(y,mo,0).getDate(), day=Number(now.slice(8));
-    if(cur) out.push(`You average ${money(total/day)} a day so far. At that pace the month ends near ${money(total/day*days)}.`);
-    if(budget>0){
-      const left=budget-total;
-      if(left<0) out.push(`You’re ${money(-left)} over budget. Pause non-essential buys where you can.`);
-      else if(cur) out.push(`You have ${money(left)} left, about ${money(left/(days-day+1))} a day including today.`);
-      else out.push(`You finished ${money(left)} under budget.`);
-    }else out.push('Set a monthly budget to see how much you can spend per day.');
-  }
-  out.push('On payday, move a set amount to savings before spending, even a small one.');
-  out.push('Before a non-essential purchase, wait a day and see if you still want it.');
-  $('tips').replaceChildren(...out.map(t=>el('li',t)));
 }
 function render(){
   const m=$('month').value;
@@ -228,8 +199,6 @@ $('catform').onsubmit=ev=>{
   cats.push(n); saveCats(); fill(n); manage(); $('catform').reset();
   $('status').textContent='Category added.';
 };
-$('budget').onchange=()=>{try{localStorage.setItem('expense-budget',$('budget').value)}catch{}};
-$('ideas').onclick=ideas;
 reset(); manage(); render();
 if('serviceWorker' in navigator && location.protocol==='https:') navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script>
