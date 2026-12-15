@@ -30,6 +30,8 @@ progress{width:100%;height:.5rem;accent-color:var(--accent)}
 .row{display:flex;flex-wrap:wrap;gap:.5rem;margin:1rem 0}
 p{color:var(--mute)}
 [hidden]{display:none}
+.tog{display:flex;justify-content:space-between;align-items:center;width:100%;background:none;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:.4rem 0;font:inherit;font-weight:700;color:var(--ink)}
+.tog span{font-weight:400;font-size:.85rem;color:var(--mute)}
 </style>
 </head>
 <body>
@@ -50,12 +52,16 @@ p{color:var(--mute)}
 
 <h2>By category</h2>
 <ul id="cats"></ul>
-<h2>Your categories</h2>
+<h2><button class="tog" aria-expanded="false" aria-controls="catbox">Your categories <span>Show</span></button></h2>
+<div id="catbox" hidden>
 <form id="catform"><input class="wide" id="newcat" maxlength="30" placeholder="New category name" aria-label="New category name" required><button class="wide">Add category</button></form>
 <ul id="manage"></ul>
+</div>
 
-<h2>Expenses</h2>
+<h2><button class="tog" aria-expanded="false" aria-controls="expbox">Expenses <span>Show</span></button></h2>
+<div id="expbox" hidden>
 <ul id="list"></ul>
+</div>
 
 <h2>Backup</h2>
 <div class="row">
@@ -192,6 +198,23 @@ $('import').onchange=async ev=>{
   ev.target.value='';
 };
 $('month').value=today().slice(0,7);
+document.querySelectorAll('.tog').forEach(b=>b.onclick=()=>{
+  const box=$(b.getAttribute('aria-controls')), open=box.hidden;
+  box.hidden=!open; b.setAttribute('aria-expanded',open); b.lastElementChild.textContent=open?'Hide':'Show';
+});
+(function(){
+  const q=new URLSearchParams(location.search);
+  if(!q.has('amount')) return;
+  const amt=Number((q.get('amount')||'').replace(',','.'));
+  history.replaceState(null,'',location.pathname);
+  if(locked){$('status').textContent='Quick add failed because your saved data couldn’t be read.';return}
+  if(!Number.isFinite(amt)||amt<=0){$('status').textContent='Quick add needs an amount above zero.';return}
+  const want=(q.get('category')||'').trim().toLowerCase();
+  const cat=cats.find(c=>c.toLowerCase()===want)||cats.find(c=>c==='Other')||cats[0];
+  const e={id:Date.now()+'-'+Math.random().toString(36).slice(2),amount:amt,category:cat,date:today(),note:(q.get('note')||'').trim().slice(0,100),time:new Date().toLocaleTimeString('en-PH',{hour:'numeric',minute:'2-digit'})};
+  items.push(e); $('month').value=e.date.slice(0,7);
+  store('Quick add: '+money(amt)+' in '+cat+'.');
+})();
 $('catform').onsubmit=ev=>{
   ev.preventDefault();
   const n=$('newcat').value.trim();
