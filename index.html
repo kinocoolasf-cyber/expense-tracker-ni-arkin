@@ -50,8 +50,6 @@ p{color:var(--mute)}
 </form>
 <p id="status" role="status"></p>
 
-<h2>By category</h2>
-<ul id="cats"></ul>
 <h2><button class="tog" aria-expanded="false" aria-controls="catbox">Your categories <span>Show</span></button></h2>
 <div id="catbox" hidden>
 <form id="catform"><input class="wide" id="newcat" maxlength="30" placeholder="New category name" aria-label="New category name" required><button class="wide">Add category</button></form>
@@ -135,14 +133,6 @@ function render(){
   const total=shown.reduce((s,e)=>s+e.amount,0);
   $('total').textContent=money(total);
   $('label').textContent=new Date(m+'-01T00:00').toLocaleDateString('en-PH',{month:'long',year:'numeric'});
-  const sums={};
-  shown.forEach(e=>sums[e.category]=(sums[e.category]||0)+e.amount);
-  $('cats').replaceChildren(...Object.entries(sums).sort((a,b)=>b[1]-a[1]).map(([c,v])=>{
-    const li=el('li'), bar=el('progress');
-    bar.max=total; bar.value=v;
-    li.append(el('span',c),el('b',money(v)),bar);
-    return li;
-  }));
   $('list').replaceChildren(...shown.map(e=>{
     const li=el('li'), info=el('span',e.note||e.category), ed=el('button','Edit'), del=el('button','Delete');
     info.append(el('small',e.category+', '+e.date+(e.time?', added '+e.time:'')));
